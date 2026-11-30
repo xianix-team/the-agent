@@ -128,9 +128,9 @@ public class ProcessingWorkflow
     // ── Failure notification ─────────────────────────────────────────────────
 
     /// <summary>
-    /// Asks the Xians server to email the tenant's notification contacts (Agent Studio → Contacts)
-    /// that the run failed. Runs at most once per workflow and covers every failed run, including
-    /// scheduled ones. Best-effort: a failed notification is logged and never changes the run's outcome.
+    /// Emails the tenant's notification contacts (Agent Studio → Contacts) that the run failed, through
+    /// the Xians SDK. Runs at most once per workflow and covers every failed run, including scheduled
+    /// ones. Best-effort: a failed notification is logged and never changes the run's outcome.
     /// </summary>
     private async Task ReportFailureAsync(ProcessingRequest orchestrationResult, string reason)
     {
@@ -140,20 +140,16 @@ public class ProcessingWorkflow
 
         // Runs started before this activity existed replay without it; scheduling it there would break
         // their replay (e.g. a failed run still in its cleanup delay during a deploy).
-        if (!Workflow.Patched("plugin-failure-notification"))
+        if (!Workflow.Patched("contact-failure-email"))
             return;
 
-        var request = new PluginFailureNotificationRequest
-        {
-            TenantId     = orchestrationResult.TenantId,
-            Notification = BuildFailureNotification(orchestrationResult, execution, reason, _executionId, Workflow.UtcNow),
-        };
+        var failure = BuildFailure(orchestrationResult, execution, reason, _executionId, Workflow.UtcNow);
 
         try
         {
-            await Workflow.ExecuteActivityAsync(
-                (FailureNotificationActivities a) => a.NotifyPluginFailureAsync(request),
-                ContainerWorkflowOptions.FailureNotification);
+            await XiansContext.CurrentAgent.Contacts.SendEmailAsync(
+                PluginFailureEmail.Subject(failure),
+                PluginFailureEmail.Body(orchestrationResult.TenantId, failure));
         }
         // Temporal reports a cancelled run as its own exception type, not OperationCanceledException;
         // that must propagate so the run stops instead of carrying on.
@@ -166,12 +162,12 @@ public class ProcessingWorkflow
         }
     }
 
-    internal static PluginFailureNotification BuildFailureNotification(
+    internal static PluginFailure BuildFailure(
         ProcessingRequest orchestrationResult, ExecutionSpec execution, string reason, string? executionId, DateTime occurredAt)
     {
         var repository = string.IsNullOrWhiteSpace(execution.RepositoryName) ? WithoutCredentials(execution.RepositoryUrl) : execution.RepositoryName;
 
-        return new PluginFailureNotification
+        return new PluginFailure
         {
             AgentName   = EnvConfig.AgentName,
             Plugins     = execution.Plugins

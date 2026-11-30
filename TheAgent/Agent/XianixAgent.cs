@@ -149,8 +149,7 @@ public class XianixAgent(
                 new WorkflowOptions { Activable = false },
                 typeName: EnvConfig.AgentName + ":Processing Workflow")
             .AddActivity<ContainerActivities>()
-            .AddActivity<RaiseEventActivities>()
-            .AddActivity<FailureNotificationActivities>();
+            .AddActivity<RaiseEventActivities>();
 
         xiansAgent.Workflows
             .DefineCustom<ClaudeCodeChatWorkflow>(new WorkflowOptions { Activable = false },
